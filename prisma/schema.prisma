@@ -1,0 +1,70 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id         String   @id @default(uuid())
+  telegramId BigInt   @unique
+  username   String?
+  firstName  String?
+  wallet     Wallet?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Wallet {
+  id            String        @id @default(uuid())
+  user          User          @relation(fields: [userId], references: [id])
+  userId        String        @unique
+  /// Balance in Toman. Kept as an integer to avoid floating-point rounding issues with money.
+  balanceToman  Int           @default(0)
+  transactions  Transaction[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+enum TransactionType {
+  DEPOSIT
+  WITHDRAW
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum PaymentGateway {
+  ZARINPAL
+}
+
+model Transaction {
+  id          String             @id @default(uuid())
+  wallet      Wallet             @relation(fields: [walletId], references: [id])
+  walletId    String
+  type        TransactionType
+  status      TransactionStatus  @default(PENDING)
+  gateway     PaymentGateway
+  /// Amount in Toman.
+  amountToman Int
+  /// Zarinpal payment "Authority" token for this attempt. Unique per request.
+  authority   String?            @unique
+  /// Zarinpal's reference ID, set once the payment is verified.
+  refId       String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@index([walletId, status])
+}
+
+model Admin {
+  id           String   @id @default(uuid())
+  username     String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+}
