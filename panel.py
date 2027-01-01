@@ -121,11 +121,20 @@ class Session:
             raise Problem(403, "ورود با حساب مدیر لازم است.")
 
 
+def link_options(data):
+    mode = data.get("link", "keep")
+    check(mode in ("keep", "mobile", "standard"))
+    if mode == "keep":
+        return {}
+    return {"mtu":1280 if mode=="mobile" else 1420, "persistentKeepalive":25 if mode=="mobile" else 0}
+
+
 def change(session, op, data):
     if op == "defaults":
         engine(op, **limits(data))
     elif op == "create":
         policy = limits(data)
+        options = link_options(data)
         name = data.get("name")
         check(isinstance(name, str) and 1 <= len(name.strip()) <= 96 and
               not re.search(r"[\x00-\x1f\x7f]", name), "نام دستگاه معتبر نیست.")
@@ -133,6 +142,10 @@ def change(session, op, data):
         row = session.request("client", {"name": name.strip(), "expiresAt": expiry(data["expires"])})
         cid = valid_id(row.get("clientId"))
         try:
+            if options:
+                current = session.request(f"client/{cid}")
+                current.update(options)
+                session.request(f"client/{cid}", current)
             engine("policy", id=cid, **policy)
         except Exception:
             # Do not distribute a new profile if its requested policy was not accepted.
@@ -159,6 +172,7 @@ def change(session, op, data):
             # comes from the browser; all other fields are fetched server-side.
             row = session.request(endpoint)
             row["expiresAt"] = expiry(data["expires"])
+            row.update(link_options(data))
             session.request(endpoint, row)
         else:
             raise Problem(404, "عملیات پیدا نشد.")

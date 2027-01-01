@@ -73,7 +73,7 @@ def profiles():
     db = sqlite3.connect("file:"+str(BASE/"data/wg-easy.db")+"?mode=ro", uri=True, timeout=2)
     try:
         db.row_factory = row_dict
-        rows = db.execute("""SELECT id,name,ipv4_address,ipv6_address,enabled,expires_at,
+        rows = db.execute("""SELECT id,name,ipv4_address,ipv6_address,enabled,expires_at,mtu,persistent_keepalive,
                             public_key,created_at FROM clients_table WHERE interface_id='wg0' ORDER BY id""")
         out = {}
         for r in rows:
@@ -82,7 +82,7 @@ def profiles():
                 raise RuntimeError("Invalid peer id")
             out[i] = dict(id=i, name=r["name"], ip=str(ipaddress.IPv4Interface(r["ipv4_address"]).ip),
                           ip6=str(ipaddress.IPv6Interface(r["ipv6_address"]).ip), enabled=bool(r["enabled"]),
-                          expires=r["expires_at"], created=r["created_at"], key=r["public_key"])
+                          expires=r["expires_at"], mtu=r["mtu"], keepalive=r["persistent_keepalive"], created=r["created_at"], key=r["public_key"])
         return out
     finally:
         db.close()
@@ -255,7 +255,7 @@ class Engine:
             user = users[i]
             last = seen.get(user["key"],0)
             shown = {k:p[k] for k in ("id","ip","enabled","quota","down","up","rx","tx","period","resetAt","blocked")}
-            shown.update(name=user["name"], expires=user["expires"],
+            shown.update(name=user["name"], expires=user["expires"], mtu=user.get("mtu"), keepalive=user.get("keepalive"),
                          used=p["rx"]+p["tx"], online=bool(last and now-last<180 and p["enabled"]), last=last)
             result.append(shown)
         return {"users":result,"defaults":meta["defaults"],"updated":now,"healthy":True,

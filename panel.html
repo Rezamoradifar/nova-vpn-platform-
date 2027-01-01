@@ -61,7 +61,7 @@ header>.frame{height:76px}
 .grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(105px,.85fr) minmax(0,1.65fr) minmax(120px,1fr) minmax(95px,.78fr) 100px;gap:20px;align-items:center}
 .row,.heading{padding:19px 22px;border-top:1px solid var(--line)}
 .row:hover{background:#122435}
-.row:last-child{border-radius:0 0 18px 18px}
+@media(min-width:841px){.row:last-child{border-radius:0 0 18px 18px}}
 .heading{padding-block:10px;background:#0d1a26;color:var(--dim);font-size:12px}
 .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;display:block}
 .ip{font:12px var(--num);color:var(--dim)}
@@ -80,7 +80,7 @@ progress::-moz-progress-bar{background:currentColor}
 .rates{font:13px/1.8 Tahoma,sans-serif}
 .rates span{white-space:nowrap}
 .rates b{font-size:14px;color:var(--mint);vertical-align:middle;font-weight:400;padding-left:4px}
-.rates span+span b{color:#abc6ff}
+.rates span:last-child b{color:#abc6ff}
 .actions{justify-content:flex-end;gap:7px}
 .actions button{background:#172b3b}
 .actions button:hover{color:var(--mint);border-color:var(--mint)}
@@ -134,7 +134,7 @@ dialog::backdrop{background:#020a13c9;backdrop-filter:blur(4px)}
 .row .user{grid-area:user}.row .status{grid-area:status}.row .usage{grid-area:usage;margin:5px 0}
 .row .expires{grid-area:expiry;text-align:left}.row .expires:before{content:'انقضا  ';color:var(--dim)}
 .row .actions{grid-area:actions}.row .rates{grid-area:rates;display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:10px}
-.rates span:first-child:before{content:"دانلود  "}.rates span+span:before{content:"آپلود  "}.rates span:after{content:" Mbps";color:var(--dim);font:10px Arial}
+.rates span:first-child:before{content:"دانلود  "}.rates span:last-child:before{content:"آپلود  "}.rates span:after{content:" Mbps";color:var(--dim);font:10px Arial}
 .rates br{display:none}
 .actions button{background:var(--soft)}
 input,select,label input{font-size:16px}
@@ -176,8 +176,8 @@ select{font-size:14px;padding-inline:8px}
 <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.8"/><path d="M16 16l5 5"/></symbol>
 <symbol id="tune" viewBox="0 0 24 24"><path d="M4 7h3m5 0h8M4 17h8m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
 <symbol id="code" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM21 14v4m-7 3h4m3 0h.1"/></symbol>
-<symbol id="refresh" viewBox="0 0 24 24"><path d="M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-15-3M4 13a8 8 0 0 0 15 3"/></symbol>
-<symbol id="logout" viewBox="0 0 24 24"><path d="M10 4H4v16h6M8 12h13m-5-5 5 5-5 5"/></symbol>
+<symbol id="svg-refresh" viewBox="0 0 24 24"><path d="M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-15-3M4 13a8 8 0 0 0 15 3"/></symbol>
+<symbol id="svg-logout" viewBox="0 0 24 24"><path d="M10 4H4v16h6M8 12h13m-5-5 5 5-5 5"/></symbol>
 <symbol id="persons" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20a7 6 0 0 1 14 0m0-16a4 4 0 0 1 0 8m1 2a6 6 0 0 1 5 6"/></symbol>
 <symbol id="activity" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
 <symbol id="transfer" viewBox="0 0 24 24"><path d="M7 4v16m-4-4 4 4 4-4M17 20V4m-4 4 4-4 4 4"/></symbol>
@@ -208,8 +208,8 @@ select{font-size:14px;padding-inline:8px}
 <div class="flex">
 <span id="health" class="dot">پایش فعال</span>
 <button id="defaults" title="پیش‌فرض کاربران جدید" aria-label="پیش‌فرض کاربران جدید"><svg><use href="#tune"/></svg><span>پیش‌فرض‌ها</span></button>
-<button class="icon bare" id="refresh" title="به‌روزرسانی" aria-label="به‌روزرسانی"><svg><use href="#refresh"/></svg></button>
-<button class="icon bare" id="logout" title="خروج" aria-label="خروج"><svg><use href="#logout"/></svg></button>
+<button class="icon bare" id="refresh" title="به‌روزرسانی" aria-label="به‌روزرسانی"><svg><use href="#svg-refresh"/></svg></button>
+<button class="icon bare" id="logout" title="خروج" aria-label="خروج"><svg><use href="#svg-logout"/></svg></button>
 </div>
 </div></header>
 <main id="dash" class="frame">
@@ -251,6 +251,13 @@ select{font-size:14px;padding-inline:8px}
 <label>آپلود (Mbps)<input id="up" type="number" dir="ltr" inputmode="decimal" min="0" max="10000" step="0.1" required></label>
 </div>
 <p class="small help">صفر برای حجم یا سرعت یعنی نامحدود. دورهٔ صفر یعنی بازنشانی دستی. دانلود و آپلود هر دو از حجم کم می‌شوند.</p>
+<div id="linkbox" class="help">
+<label>تنظیم اتصال دستگاه<select id="linkMode">
+<option value="keep" id="currentMode">پیش‌فرض سرور</option>
+<option value="mobile">موبایل · MTU 1280 · هر ۲۵ ثانیه</option>
+<option value="standard">عادی · MTU 1420 · بدون Keepalive</option>
+</select></label>
+<p class="small" id="linkHelp"></p></div>
 <button class="primary" id="save" type="submit">ذخیرهٔ تغییرات</button>
 <div id="extra"><button type="button" id="reset">صفر کردن مصرف</button><button type="button" id="toggle"></button><button type="button" id="remove" class="danger">حذف کاربر</button></div>
 </fieldset>
@@ -358,7 +365,7 @@ function row(u){
  const bar=element('progress',blocked(u)?'full':near(u)?'high':'');
  bar.max=1;bar.value=Math.min(1,part(u));bar.setAttribute('aria-label','درصد حجم مصرفی '+u.name);
  usage.append(labels,bar);
- const detail=u.quota?num(Math.min(100,Math.floor(part(u)*100)))+'٪ مصرف شده':'بدون سقف مصرف';
+ const detail=blocked(u)?'سهمیه برای ادامه کافی نیست':u.quota?num(Math.min(100,Math.floor(part(u)*100)))+'٪ مصرف شده':'بدون سقف مصرف';
  usage.append(element('small','',detail));
  const rates=element('div','rates');
  for(const [k,l,arrow] of [['down','دانلود','↓'],['up','آپلود','↑']]){
@@ -448,17 +455,25 @@ function setLimits(o){
  $('quota').value=o.quota/1e9;
  for(const k of ['period','down','up'])$(k).value=o[k];
 }
+function linkHint(){
+ const note=$('linkMode').value==='mobile'?'بسته‌های کوچک‌تر و پیام دوره‌ای برای حفظ اتصال از پشت NAT. مصرف باتری و داده ممکن است بیشتر شود.':'';
+ text('linkHelp',note+(mode==='edit'&&$('linkMode').value!=='keep'?' پس از ذخیره، پروفایل جدید را روی گوشی وارد کنید.':''));
+}
+$('linkMode').onchange=linkHint;
 function openEdit(which,u=null){
  mode=which;editing=u;
  const create=which==='create',edit=which==='edit';
  text('editTitle',edit?u.name:create?'کاربر جدید':'پیش‌فرض کاربران جدید');
  text('save',create?'ساخت کاربر':'ذخیرهٔ تغییرات');
- $('policyForm').reset();message('editError','');
+ HTMLFormElement.prototype.reset.call($('policyForm'));message('editError','');
  show('identity',create||edit);show('namefield',create);
  $('newName').required=create;$('newName').disabled=!create;
  $('expires').value=edit?dateOnly(u.expires):'';
  $('expires').disabled=!(edit||create);
  $('expires').min=create?dateOnly(Date.now()):'';
+ show('linkbox',create||edit);
+ text('currentMode',edit?'بدون تغییر · MTU '+(u.mtu||'—')+' · Keepalive '+(u.keepalive??'—'):'پیش‌فرض سرور');
+ $('linkMode').value='keep';linkHint();
  show('facts',edit);show('extra',edit);show('useDefaults',which!=='defaults');
  if(edit){
   text('toggle',u.enabled?'غیرفعال کردن':'فعال کردن');
@@ -492,11 +507,11 @@ $('policyForm').onsubmit=e=>{
  e.preventDefault();
  const policy={quota:Math.round($('quota').valueAsNumber*1e9),down:$('down').valueAsNumber,up:$('up').valueAsNumber,period:$('period').valueAsNumber};
  if($('quota').valueAsNumber>0&&!policy.quota)return message('editError','مقدار حجم خیلی کم است.');
- const expires=$('expires').value||null;
+ const expires=$('expires').value||null,link=$('linkMode').value;
  if(mode==='create'){
   const name=$('newName').value.trim();
   if(!name)return message('editError','نام کاربر را بنویسید.');
-  return mutate(()=>api('create',{name,expires,...policy}),'کاربر ساخته شد.');
+  return mutate(()=>api('create',{name,expires,link,...policy}),'کاربر ساخته شد.');
  }
  if(mode==='defaults')return mutate(()=>api('defaults',policy),'پیش‌فرض کاربران جدید ذخیره شد.');
  const u=editing,id=u.id;
@@ -505,13 +520,13 @@ $('policyForm').onsubmit=e=>{
  if(limitsChanged&&policy.quota&&policy.quota<=u.used&&!blocked(u)&&!confirm('این سهمیه از مصرف فعلی بیشتر نیست. دسترسی کاربر قطع شود؟'))return;
  return mutate(async()=>{
   if(limitsChanged)await api('policy',{id,...policy});
-  if(dateChanged){
-   try{await api('expire',{id,expires})}catch(err){
-    if(limitsChanged){Object.assign(u,policy);throw new Error('محدودیت‌ها ذخیره شد. تغییر انقضا ناموفق بود. '+err.message)}
+  if(dateChanged||link!=='keep'){
+   try{await api('expire',{id,expires,link})}catch(err){
+    if(limitsChanged){Object.assign(u,policy);throw new Error('محدودیت‌ها ذخیره شد. تغییر تاریخ یا تنظیم اتصال ناموفق بود. '+err.message)}
     throw err;
    }
   }
- },'تنظیمات کاربر ذخیره شد.');
+ },link==='keep'?'تنظیمات کاربر ذخیره شد.':'پروفایل تازه را دوباره روی گوشی وارد کنید.');
 };
 function action(path,question,success){
  if(!confirm(editing.name+'\n'+question))return;

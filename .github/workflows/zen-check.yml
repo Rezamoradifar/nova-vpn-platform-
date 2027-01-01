@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          fetch-depth: 8
       - run: |
           python3 -m py_compile panel.py engine.py
           python3 test-engine.py

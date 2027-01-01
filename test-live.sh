@@ -77,6 +77,13 @@ PY
 bash relay.sh --remove
 role=install
 password=$(python3 -c 'import secrets; print("Aa7!" + secrets.token_hex(14))')
+# On the Jammy runner also exercise an existing v1 deployment and keep the original login and keys.
+if grep -q '^VERSION_ID="22.04"' /etc/os-release && [[ -f .git/HEAD ]]; then
+    git -c safe.directory="$PWD" show 9f254d86a0ce5cdd471139f17f1b2e00d26aa13c:exit.sh > "$temp/v1.sh"
+    echo "18b832613a3b7e0d31cd39e277d26891934a7d63774003f8654964bf4ff6bf62  $temp/v1.sh" | sha256sum -c -
+    printf '%s\n%s\n' "$password" "$password" | bash "$temp/v1.sh" 1.1.1.1 > "$temp/v1.log"
+    v1key=$(docker exec zen-exit wg show wg0 public-key)
+fi
 if ! printf '%s\n%s\n' "$password" "$password" | bash install.sh 1.1.1.1 > "$temp/setup.log" 2>&1; then
     echo "Exit setup failed." >&2
     python3 - "$temp/setup.log" 3<<<"$password" <<'PYLOG'
@@ -87,6 +94,10 @@ for line in pathlib.Path(sys.argv[1]).read_bytes().splitlines():
         print(line.replace(secret, b"***").decode(errors="replace"))
 PYLOG
     exit 1
+fi
+if [[ -n ${v1key:-} ]]; then
+    [[ $(docker exec zen-exit wg show wg0 public-key) == "$v1key" ]]
+    echo "Original WireGuard server key retained during upgrade."
 fi
 python3 - "$temp/setup.log" 3<<<"$password" <<'PY'
 import os, pathlib, sys
@@ -147,7 +158,7 @@ if sys.argv[1] == "create":
     request("defaults", plan)
     request("defaults", dict(plan,quota=-1), expected=400)
     assert plan.items() <= state()["defaults"].items()
-    request("create", dict(plan, name="lab-device", expires=None))
+    request("create", dict(plan, name="lab-device", expires=None,link="mobile"))
     row = user()
     assert plan.items() <= row.items() and row["enabled"] and not row["blocked"]
     ident = {"id":row["id"]}
@@ -162,6 +173,7 @@ if sys.argv[1] == "create":
     assert b"<svg" in request("qr/"+str(row["id"]))
     config = configparser.ConfigParser(interpolation=None)
     config.read_string(request("config/"+str(row["id"])).decode())
+    assert config["Interface"]["MTU"]=="1280" and config["Peer"]["PersistentKeepalive"]=="25"
     assert config["Peer"]["Endpoint"] == "1.1.1.1:51820"
     assert all(v in config["Peer"]["AllowedIPs"] for v in ("0.0.0.0/0","::/0"))
     for name,value in (("key",config["Interface"]["PrivateKey"]),("psk",config["Peer"]["PresharedKey"])):
@@ -171,7 +183,7 @@ if sys.argv[1] == "create":
     command("bash","install.sh","--status")
     command("bash","install.sh","--backup")
     for pattern in ("backup-*.db","limits-backup-*.db"):
-        path, = pathlib.Path("/var/lib/zen-exit").glob(pattern)
+        path = max(pathlib.Path("/var/lib/zen-exit").glob(pattern),key=lambda p:p.stat().st_mtime_ns)
         assert path.stat().st_mode & 0o077 == 0
         with sqlite3.connect(path.as_uri()+"?mode=ro",uri=True) as db:
             assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
@@ -227,13 +239,19 @@ n = batch(35)
 assert 0 < n < 15, ("quota packet count",n)
 await_user(lambda r: r["blocked"])
 assert batch(5) == 0, "Exhausted peer can still transfer data"
+request("create",dict(plan,name="lab-other",expires=None))
+other=next(r for r in state()["users"] if r["id"]!=row["id"])
+assert not other["blocked"] and other["used"]==0 and other["down"]==2.5
+request("reset",{"id":other["id"]})
+assert user()["blocked"] and batch(5)==0
+request("delete",{"id":other["id"]})
 request("reset",ident)
 await_user(lambda r: not r["blocked"] and r["used"] < 12288)
 policy()
 assert batch(20) >= 16, "Reset did not restore traffic"
 request("delete",ident)
 assert not state()["users"]
-print("Engine restart persistence, two-way rate limits, shared quota blocking, reset, and deletion passed.")
+print("Mobile settings, isolation across two users, engine restart persistence, two-way rate limits, shared quota blocking, reset, and deletion passed.")
 PYAPI
 python3 "$temp/check.py" create 3<<<"$password"
 systemctl restart zen-engine
