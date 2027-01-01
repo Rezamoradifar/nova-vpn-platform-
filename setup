@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Zen Tunnel v2: verify the exact exit components before running the installer.
+set -Eeuo pipefail
+umask 077
+case ${1:-} in
+    --backup|--remove|--status)
+        if [[ ! -f /opt/zen-panel/install.sh ]]; then echo "No v2 installation found." >&2; exit 1; fi
+        exec bash /opt/zen-panel/install.sh "$@" ;;
+esac
+base=https://raw.githubusercontent.com/Rezamoradifar/nova-vpn-platform-/7726119bc3643b9c20f150c1054c7db33a6591ef
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+cat > checksums <<'SUMS'
+b2b9ee14de9e53f19b5b5d01a753cfe2c974919d8a55e18bcb7ea59f1cb78ebc  install.sh
+463da8a84db332e13387f0797f0666feb6b89297d82a37a422dcb8b774b15e98  exit.sh
+36a56a6daed808a548a41cb634dedafd058d867f22098dca78c5f12b30c8c5d8  engine.py
+5782da1904ca25a100b27effc86bd3af06f3d492a89c959a4ab56430e1fa1de4  panel.py
+48741f954b5243e2dbc7bf6bbffd1b3256af1eedf4f514891445fd64d814ee45  panel.html
+SUMS
+while read -r digest file; do
+    curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 --connect-timeout 15 --max-time 120 "$base/$file" -o "$file"
+done < checksums
+sha256sum -c checksums
+bash install.sh "$@"
