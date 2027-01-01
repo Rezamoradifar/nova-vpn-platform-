@@ -1,8 +1,8 @@
 name: Zen Tunnel integration
 on:
   push:
-    branches: [zen-tunnel-v1]
-    paths: ['*.sh', '.github/workflows/zen-check.yml']
+    branches: [zen-tunnel-v2]
+    paths: ['*.sh', '*.html', '*.py', '.github/workflows/zen-check.yml']
 permissions:
   contents: read
 jobs:
@@ -18,6 +18,8 @@ jobs:
         with:
           persist-credentials: false
       - run: |
+          python3 -m py_compile panel.py engine.py
+          python3 test-engine.py
           for f in *.sh; do bash -n "$f"; done
           for f in exit.sh relay.sh; do
             bash "$f" --dry-run 1.1.1.1

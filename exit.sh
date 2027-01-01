@@ -19,8 +19,8 @@ usage() { echo "Usage: sudo bash exit.sh [--dry-run] [RELAY_IPV4] | --status | -
 tips() {
     echo "Endpoint for clients: $relay:51820. Only allow UDP 51820 from $relay on the exit provider firewall."
     echo "Do not open TCP 51821. Forward it from your device via SSH:"
-    echo "  ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:51821:127.0.0.1:51821 USER@EXIT_IP"
-    echo "Open http://127.0.0.1:51821/ on that device. User: admin. Enable 2FA in the panel."
+    echo "  ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:51822:127.0.0.1:51822 USER@EXIT_IP"
+    echo "Open http://127.0.0.1:51822/ on that device after the installation completes. User: admin."
 }
 mode=install
 case ${1:-} in
@@ -50,6 +50,7 @@ if [[ $mode == install || $mode == preview ]]; then
 else
     (( $# == 0 )) || fail "Unexpected arguments."
 fi
+if [[ $mode == install && ${ZEN_SETUP:-} != 2 ]]; then fail "Start with bash install.sh to include the v2 limits engine."; fi
 (( EUID == 0 )) || fail "Run with sudo."
 [[ -d /run/systemd/system ]] || fail "A systemd host is required."
 exec 9>/run/zen-exit.lock
@@ -194,6 +195,8 @@ fi
 # Applied at each container start, before Node opens the web listener. Traffic
 # from VPN peers cannot reach panel sockets, other peers or private addresses.
 guard=$(cat <<'GUARD'
+# Fail closed on every container start until the host restores the quotas.
+nft 'add table inet zen_limits; add chain inet zen_limits startup { type filter hook forward priority 11; policy drop; }'
 iptables -I INPUT -i eth0 -p udp --dport 51820 ! -s "$RELAY_IP" -j DROP
 ip6tables -I INPUT -i eth0 -p udp --dport 51820 -j DROP
 iptables -I INPUT -i wg0 -j DROP
@@ -214,7 +217,7 @@ GUARD
 run_panel() {
     local folder=$1
     shift
-    docker run -d --label "$label=$rev" --network "$net" --cap-add NET_ADMIN \
+    docker run -d --label "$label=$rev" --label org.zen-tunnel.quota=v2 --network "$net" --cap-add NET_ADMIN \
         --sysctl net.ipv4.ip_forward=1 --sysctl net.ipv4.conf.all.src_valid_mark=1 \
         --sysctl net.ipv6.conf.all.disable_ipv6=0 --sysctl net.ipv6.conf.all.forwarding=1 \
         --sysctl net.ipv6.conf.default.forwarding=1 --log-opt max-size=5m --log-opt max-file=2 \
