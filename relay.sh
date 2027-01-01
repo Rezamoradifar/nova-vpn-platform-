@@ -161,6 +161,10 @@ After=network.target
 Type=exec
 DynamicUser=yes
 RuntimeDirectory=zen-relay
+# Old NGINX opens its compiled log path before reading error_log stderr.
+# Bind only inside this service's mount namespace.
+TemporaryFileSystem=/var/log
+BindPaths=/run/zen-relay:/var/log/nginx
 ExecStartPre=$base/nginx -t -q -p $base/ -c nginx.conf $logflag
 ExecStart=$base/nginx -p $base/ -c nginx.conf $logflag
 Restart=on-failure

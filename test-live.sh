@@ -83,6 +83,35 @@ secret = os.read(3, 512).strip()
 if secret in pathlib.Path(sys.argv[1]).read_bytes():
     sys.exit("Setup printed the password")
 PY
+# Authenticate through the private HTTP endpoint without logging secrets.
+python3 - "$temp" 3<<<"$password" <<'PYAPI'
+import configparser, http.cookiejar, json, os, pathlib, sys, urllib.request as u
+folder=pathlib.Path(sys.argv[1])
+origin="http://127.0.0.1:51821"
+opener=u.build_opener(u.ProxyHandler({}),u.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+def request(path, data=None):
+    body=None if data is None else json.dumps(data).encode()
+    q=u.Request(origin+"/api/"+path,data=body,headers={"Content-Type":"application/json","Origin":origin,"Referer":origin+"/"})
+    with opener.open(q,timeout=10) as r:
+        return r.read()
+password=os.read(3,256).strip().decode()
+assert json.loads(request("auth/password",{"username":"admin","password":password,"remember":False}))["status"]=="success"
+assert json.loads(request("session"))["username"]=="admin"
+created=json.loads(request("client",{"name":"lab-device","expiresAt":None}))
+assert created["success"]
+path="client/"+str(created["clientId"])
+assert b"<svg" in request(path+"/qrcode.svg")
+config=configparser.ConfigParser(interpolation=None)
+config.read_string(request(path+"/configuration").decode())
+assert config["Peer"]["Endpoint"]=="1.1.1.1:51820"
+assert "0.0.0.0/0" in config["Peer"]["AllowedIPs"] and "::/0" in config["Peer"]["AllowedIPs"]
+for action in ("disable","enable"):
+    assert json.loads(request(path+"/"+action,{}))["success"]
+(folder/"key").write_text(config["Interface"]["PrivateKey"]+"\n")
+(folder/"psk").write_text(config["Peer"]["PresharedKey"]+"\n")
+(folder/"address").write_text(config["Interface"]["Address"].split(",")[0].split("/")[0])
+print("Panel login, create, QR, default relay, config export and disable/enable passed.")
+PYAPI
 unset password
 bash exit.sh --status
 bash exit.sh --backup
@@ -106,11 +135,11 @@ grep -Fq "proxy_pass $addr:51820;" "$temp/lab.sh"
 if ip link show zen-lab >/dev/null 2>&1; then exit 1; fi
 lab=1
 bash "$temp/lab.sh" 1.1.1.1
-wg genkey > "$temp/key"
 peer=$(wg pubkey < "$temp/key")
-docker exec zen-exit wg set wg0 peer "$peer" allowed-ips 10.8.0.98/32
+docker exec zen-exit wg show wg0 peers | grep -Fxq "$peer"
 ip link add zen-lab type wireguard
-wg set zen-lab private-key "$temp/key" peer "$public" endpoint 127.0.0.1:51822 allowed-ips 10.8.0.1/32 persistent-keepalive 2
+wg set zen-lab private-key "$temp/key" peer "$public" preshared-key "$temp/psk" endpoint 127.0.0.1:51822 allowed-ips 10.8.0.1/32 persistent-keepalive 2
+ip address add "$(cat "$temp/address")/32" dev zen-lab
 ip link set zen-lab up
 for i in {1..20}; do
     if wg show zen-lab latest-handshakes | awk '$2>0 {ok=1} END{exit !ok}'; then break; fi
