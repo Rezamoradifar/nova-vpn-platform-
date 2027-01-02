@@ -4,6 +4,9 @@ python3 verify.py ADMIN_PASSWORD_FILE. Both installed services must already run.
 No requests to the public Internet are needed.
 """
 import contextlib
+import re
+import ssl
+import hashlib
 import copy
 import http.cookiejar
 import http.server
@@ -127,9 +130,11 @@ def client(profile, folder):
         with socket.socket() as test:
             check(test.connect_ex(address) != 0, "Client listen port already in use")
     path = Path(folder) / "profile.json"
+    profile['log']['loglevel'] = "debug"
     path.write_text(json.dumps(profile), encoding="utf-8")
+    diag = tempfile.TemporaryFile(mode='w+b', dir=folder)
     proc = sp.Popen([XRAY, "run", "-c", str(path)], cwd=folder, stdin=sp.DEVNULL,
-                    stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+                    stdout=diag, stderr=sp.STDOUT)
     try:
         for _ in range(100):
             check(proc.poll() is None, "Xray rejected the downloaded profile")
@@ -153,6 +158,14 @@ def client(profile, folder):
             proc.kill()
             proc.wait()
         path.unlink(missing_ok=True)
+        diag.seek(0)
+        data = diag.read(30000).decode(errors="replace")
+        diag.close()
+        for value in SENSITIVE:
+            data = data.replace(value.decode(), "[redacted]")
+        for line in data.splitlines()[-8:]:
+            if any(x in line for x in ("failed","rejected","invalid","error","closed", "accepted", "connection")):
+                print("DEBUG", re.sub(r"[a-zA-Z0-9_-]{20,}", "[redacted]", line[:750]))
 
 
 def transfer(url, expected=None, upload=False):
@@ -165,6 +178,7 @@ def transfer(url, expected=None, upload=False):
     res = sp.run([*args, url], input=LARGE if upload else b"", capture_output=True, timeout=20)
     elapsed = time.monotonic() - started
     body, code = res.stdout[:-3], res.stdout[-3:]
+    print("Transfer",url.split("/")[-1],res.returncode,code, len(body), round(elapsed,2))
     if expected is None:
         check(res.returncode != 0 and not body and code == b"000", "Blocked request reached HTTP")
     elif expected == b"":
@@ -219,6 +233,18 @@ def verify(password, folder, root):
         for key in ("id", "password"):
             if isinstance(record.get(key), str) and len(record[key]) >= 12:
                 SENSITIVE.add(record[key].encode())
+    # Prove the exact client-facing certificate and Upgrade response separately.
+    params = out["streamSettings"]["httpupgradeSettings"]
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE  # no data sent until the exact DER pin matches
+    with socket.create_connection((str(relay), 8080), timeout=5) as conn:
+        with ctx.wrap_socket(conn) as channel:
+            check(hashlib.sha256(channel.getpeercert(binary_form=True)).hexdigest()==pin, "Incorrect TLS certificate")
+            request = "GET {} HTTP/1.1\r\nHost: {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n".format(params["path"], params["host"])
+            channel.sendall(request.encode())
+            check(channel.recv(200).startswith(b'HTTP/1.1 101'), "HTTP upgrade was not accepted")
+    print("PASS TLS handshake and HTTP 101")
     bad = copy.deepcopy(profile)
     bad["outbounds"][0]["streamSettings"]["tlsSettings"]["pinnedPeerCertSha256"] = (
         ("1" if pin[0] == "0" else "0") + pin[1:])
