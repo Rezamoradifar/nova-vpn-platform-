@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Fresh CI VM only. Assign 192.0.2.45/32 to lo first, then run as root:
+"""Fresh CI VM only. Assign 192.88.99.45/32 to lo first, then run as root:
 python3 verify.py ADMIN_PASSWORD_FILE. Both installed services must already run.
 No requests to the public Internet are needed.
 """
 import contextlib
-import re
 import ssl
 import hashlib
 import copy
@@ -27,7 +26,7 @@ import urllib.request
 ADMIN = "http://127.0.0.1:51823"
 SOCKS = ("127.0.0.1", 10808)
 XRAY = "/opt/zen-upgrade/xray"
-TARGET = "192.0.2.45"
+TARGET = "192.88.99.45"
 LARGE = secrets.token_bytes(384 * 1024)
 SMALL = secrets.token_bytes(2000)
 SENSITIVE = set()
@@ -130,11 +129,9 @@ def client(profile, folder):
         with socket.socket() as test:
             check(test.connect_ex(address) != 0, "Client listen port already in use")
     path = Path(folder) / "profile.json"
-    profile['log']['loglevel'] = "debug"
     path.write_text(json.dumps(profile), encoding="utf-8")
-    diag = tempfile.TemporaryFile(mode='w+b', dir=folder)
     proc = sp.Popen([XRAY, "run", "-c", str(path)], cwd=folder, stdin=sp.DEVNULL,
-                    stdout=diag, stderr=sp.STDOUT)
+                    stdout=sp.DEVNULL, stderr=sp.DEVNULL)
     try:
         for _ in range(100):
             check(proc.poll() is None, "Xray rejected the downloaded profile")
@@ -158,19 +155,11 @@ def client(profile, folder):
             proc.kill()
             proc.wait()
         path.unlink(missing_ok=True)
-        diag.seek(0)
-        data = diag.read(30000).decode(errors="replace")
-        diag.close()
-        for value in SENSITIVE:
-            data = data.replace(value.decode(), "[redacted]")
-        for line in data.splitlines()[-8:]:
-            if any(x in line for x in ("failed","rejected","invalid","error","closed", "accepted", "connection")):
-                print("DEBUG", re.sub(r"[a-zA-Z0-9_-]{20,}", "[redacted]", line[:750]))
 
 
 def transfer(url, expected=None, upload=False):
     args = ["curl", "--disable", "--silent", "--noproxy", "", "--proxy",
-            "socks5h://127.0.0.1:10808", "--connect-timeout", "4", "--max-time", "15",
+            "socks5h://127.0.0.1:10808", "--connect-timeout", "4", "--max-time", "5" if expected is None else "15",
             "--write-out", "%{http_code}"]
     if upload:
         args += ["--data-binary", "@-", "--header", "Expect:"]

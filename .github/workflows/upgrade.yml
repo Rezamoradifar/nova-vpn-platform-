@@ -34,7 +34,7 @@ jobs:
       - name: Deploy both roles on the disposable VM
         run: |
           sudo ip address add 10.210.21.15/32 dev lo
-          sudo ip address add 192.0.2.45/32 dev lo
+          sudo ip address add 192.88.99.45/32 dev lo
           umask 077
           openssl rand -hex 24 > "$RUNNER_TEMP/admin"
           sudo bash exit.sh 10.210.21.15 --password-file "$RUNNER_TEMP/admin"
