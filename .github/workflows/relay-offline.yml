@@ -1,0 +1,21 @@
+name: Offline relay on Ubuntu 26.04
+on:
+  push:
+    branches: [zen-relay-offline]
+    paths: ['offline/**', '.github/workflows/relay-offline.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: |
+          cd offline
+          grep PRETTY_NAME /etc/os-release
+          bash build.sh
+          python3 check.py
+          sudo bash live.sh --disposable-vm

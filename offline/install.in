@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Zen Relay 2.1 offline distribution for Linux x86_64.
+# Does not change SSH, firewalls, nameservers, network routes or web servers.
+# The appended binary is gzip-compressed, base64-encoded and integrity checked.
+# Obtain the included C source with: bash ZenRelay.sh --source
+set -Eeuo pipefail
+export LC_ALL=C
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 022
+service=zen-relay
+base=/opt/zen-relay-offline
+unit=/etc/systemd/system/zen-relay.service
+marker='# Managed by Zen Relay Offline 2.1'
+sum=@@DIGEST@@
+fail(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+usage(){ echo 'Usage: bash ZenRelay.sh [EXIT_IPV4 | --status | --verify | --remove | --source]'; }
+unpack(){
+  awk '/^__ZEN_END__$/{exit}/^__ZEN_BINARY__$/{p=1; next}p' "$0" | base64 -d | gzip -dc
+}
+check_payload(){
+    local digest
+    digest=$(unpack | sha256sum) || fail 'File incomplete. Transfer the original file using SFTP.'
+    [[ ${digest%% *} == "$sum" ]] || fail 'Embedded file checksum mismatch.'
+}
+case ${1:-} in
+  --source) awk '/^__ZEN_SOURCE__$/{p=1;next}/^__ZEN_BINARY__$/{exit}p' "$0"; exit ;;
+  --verify) check_payload; echo 'Embedded binary checksum OK.'; exit ;;
+  --help|-h) usage; exit ;;
+  --status)
+      systemctl show "$service" -p LoadState -p ActiveState -p SubState -p Result
+      ss -H -lun 'sport = :51820'
+      systemctl is-active --quiet "$service"
+      exit ;;
+  --remove) ;;
+  -*) usage; exit 2 ;;
+esac
+(( $# <= 1 )) || fail 'One argument expected.'
+(( EUID == 0 )) || fail 'Run as root, or with sudo bash ZenRelay.sh'
+[[ $(uname -sm) == 'Linux x86_64' ]] || fail 'This offline package requires Linux x86_64.'
+[[ -d /run/systemd/system ]] || fail 'A systemd VM is required.'
+for cmd in flock sha256sum gzip base64 awk systemctl ip ss install; do
+    command -v "$cmd" >/dev/null || fail "Missing standard OS tool: $cmd"
+done
+exec 9>/run/zen-relay.lock
+flock -n 9 || fail 'An installer is already running.'
+previous=0
+if [[ -e $unit || -L $unit || -e $base || -L $base ]]; then
+    [[ -f $unit && ! -L $unit && -d $base && ! -L $base && -f $base/relay && ! -L $base/relay ]] &&
+        grep -Fxq "$marker" "$unit" || fail 'Another relay or an incomplete install exists. Inspect it before changing anything.'
+    previous=1
+elif [[ -n $(systemctl show "$service" -p FragmentPath --value 2>/dev/null || true) ]]; then
+    fail 'A different zen-relay service is already registered.'
+fi
+if [[ ${1:-} == --remove ]]; then
+    (( previous )) || { echo 'Already absent.'; exit 0; }
+    systemctl disable --now "$service"
+    rm -f -- "$unit" "$base/relay"
+    rmdir "$base" || echo 'Other files have been kept.'
+    systemctl daemon-reload
+    echo 'Removed offline relay. Review manually added firewall rules.'
+    exit 0
+fi
+outside=${1:-}
+if [[ -z $outside ]]; then
+    printf 'Enter the FOREIGN EXIT server public IPv4 (no port): '
+    IFS= read -r outside || fail 'No input. Run this in the SSH terminal.'
+fi
+outside=${outside%$'\r'}
+[[ $outside =~ ^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$ ]] || fail 'Use an IPv4 address only, without spaces, URL or port.'
+IFS=. read -r a b c d <<< "$outside"
+(( a > 0 && a < 224 && b < 256 && c < 256 && d < 256 &&
+   a != 10 && a != 127 && !(a == 100 && b >= 64 && b < 128) &&
+   !(a == 169 && b == 254) && !(a == 172 && b >= 16 && b < 32) &&
+   !(a == 192 && (b == 168 || (b == 0 && (c == 0 || c == 2)) || (b == 88 && c == 99))) &&
+   (a != 198 || (b != 18 && b != 19 && !(b == 51 && c == 100))) &&
+   !(a == 203 && b == 0 && c == 113) )) || fail 'A public unicast IPv4 address is required.'
+route=$(ip -4 route get "$outside") || fail 'No IPv4 route to the exit.'
+[[ $route != local\ * ]] || fail 'Use the outside server IP, not this server.'
+enabled=0
+running=0
+if (( previous )); then
+    if systemctl is-enabled --quiet "$service"; then enabled=1; fi
+    if systemctl is-active --quiet "$service"; then running=1; fi
+fi
+sockets=$(ss -H -lun 'sport = :51820')
+if (( !running )) && [[ -n $sockets ]]; then fail 'UDP 51820 already in use. No services were stopped.'; fi
+echo 'Checking packaged files...'
+check_payload
+mkdir -p /opt
+work=$(mktemp -d /opt/.zen-offline.XXXXXXXX)
+changed=0
+cleanup(){
+    local rc=$?
+    set +e
+    if (( changed )); then
+        echo 'Startup failed. Restoring previous state.' >&2
+        systemctl stop "$service" >/dev/null 2>&1
+        if (( !enabled )); then systemctl disable "$service" >/dev/null 2>&1; fi
+        if (( previous )); then
+            cp -pf "$work/old.service" "$unit" && cp -pf "$work/old.bin" "$base/relay" ||
+               { echo "Recovery files kept at $work"; exit 1; }
+        else
+            rm -f -- "$unit" "$base/relay"
+            rmdir "$base" 2>/dev/null || true
+        fi
+        systemctl daemon-reload
+        if (( running )); then systemctl start "$service"; fi
+    fi
+    rm -rf -- "$work"
+    exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+unpack > "$work/relay"
+echo "$sum  $work/relay" | sha256sum --status -c - || fail 'Extraction error.'
+chmod 755 "$work/relay"
+cat > "$work/new.service" <<UNIT
+$marker
+[Unit]
+Description=Zen Tunnel offline WireGuard UDP relay
+After=network.target
+
+[Service]
+Type=exec
+ExecStart=$base/relay $outside 51820 51820
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_UNIX
+LimitNOFILE=8192
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+if (( previous )) && cmp -s "$work/new.service" "$unit" && cmp -s "$work/relay" "$base/relay"; then
+    echo 'Installation already matches.'
+else
+    if (( previous )); then
+        cp -p "$unit" "$work/old.service"
+        cp -p "$base/relay" "$work/old.bin"
+    fi
+    changed=1
+    install -d -m 755 "$base"
+    mv -fT "$work/relay" "$base/relay"
+    install -m 644 "$work/new.service" "$unit"
+    systemctl daemon-reload
+    systemctl restart "$service" || { journalctl -u "$service" -n 12 --no-pager || true; fail 'Could not start relay.'; }
+fi
+systemctl enable --now "$service"
+for i in {1..25}; do
+    pid=$(systemctl show "$service" -p MainPID --value)
+    sock=$(ss -H -lunp 'sport = :51820')
+    if [[ $pid =~ ^[1-9][0-9]*$ && $sock == *"pid=$pid,"* ]] && systemctl is-active --quiet "$service"; then
+        changed=0
+        echo "RELAY READY - UDP 51820 -> $outside:51820"
+        echo 'Local listener verified. Test a real WireGuard client to confirm the public route.'
+        echo 'Firewalls unchanged. Allow UDP 51820 on the relay and from the relay on the exit.'
+        exit 0
+    fi
+    sleep 0.2
+done
+journalctl -u "$service" -n 12 --no-pager || true
+fail 'UDP listener verification failed.'
+exit 1
