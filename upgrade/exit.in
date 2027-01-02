@@ -1,0 +1,265 @@
+#!/usr/bin/env bash
+# Zen Upgrade exit, TLS on TCP 8443, private panel on 127.0.0.1:51823.
+set +x
+set -Eeuo pipefail
+export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+name=zen-upgrade
+app=/opt/$name
+state=/var/lib/$name
+runtime=/run/$name
+unit=/etc/systemd/system/$name.service
+stamp='# Managed by zen-upgrade v1'
+url=https://github.com/XTLS/Xray-core/releases/download/v26.12.31/Xray-linux-64.zip
+digest=0bbcb82064445b3bac014f36769a5edb0450572648663980b37348c4ecd2b6dd
+die() { echo "Error: $*" >&2; exit 1; }
+usage() { echo 'Usage: sudo bash exit.sh [RELAY_IPV4] [--password-file FILE] | --status | --profile | --remove'; }
+as_user() { ( cd "$app"; runuser -u "$name" -- /usr/bin/python3 -I "$app/server.py" "$@" ); }
+health() {
+    systemctl is-active --quiet "$name" &&
+        curl -q --noproxy '*' -fsS --max-time 2 http://127.0.0.1:51823/health
+}
+service_unit() {
+    cat <<UNIT
+$stamp
+[Unit]
+Description=Zen Upgrade TLS exit and private control panel
+After=network.target
+[Service]
+Type=exec
+User=$name
+Group=$name
+WorkingDirectory=$app
+ExecStart=/usr/bin/python3 -I $app/server.py
+StateDirectory=$name
+StateDirectoryMode=0700
+RuntimeDirectory=$name
+RuntimeDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+CapabilityBoundingSet=
+[Install]
+WantedBy=multi-user.target
+UNIT
+}
+
+action=install; relay=; file=
+case ${1:-} in
+    --help|-h) usage; exit 0 ;;
+    --status|--remove|--profile) action=${1#--}; shift ;;
+    --password-file|'') ;;
+    -*) usage; exit 2 ;;
+    *) relay=$1; shift ;;
+esac
+if (( $# )); then
+    [[ $action == install && $# == 2 && $1 == --password-file && -n ${2:-} ]] || { usage; exit 2; }
+    file=$2
+fi
+(( EUID == 0 )) || die 'Run with sudo or as root.'
+[[ -d /run/systemd/system ]] || die 'A systemd VM is required.'
+exec 9>/run/zen-upgrade.lock
+flock -n 9 || die 'Another operation is running.'
+fragment=$(systemctl show -p FragmentPath --value "$name.service" 2>/dev/null || true)
+drops=$(systemctl show -p DropInPaths --value "$name.service" 2>/dev/null || true)
+[[ -z $drops && ! -d $unit.d && ( -z $fragment || $fragment == "$unit" ) && ! -L $unit ]] ||
+    die 'Conflicting service or overrides. Inspect zen-upgrade.service.'
+if [[ -e $unit ]]; then
+    [[ -f $unit ]] && cmp -s "$unit" <(service_unit) || die 'Unmanaged unit. Leaving it unchanged.'
+fi
+existing=0
+if [[ -e $app || -L $app || -e $state || -L $state || -e $unit ]]; then
+    [[ -d $app && ! -L $app && $(stat -c %u:%a "$app") == 0:755 && -f $app/.managed && ! -L $app/.managed ]] ||
+        die "Unmanaged or partial installation. Inspect $app and $state."
+    mapfile -t record < "$app/.managed"
+    [[ ${record[0]:-} == "$stamp" && ${record[1]:-} =~ ^[1-9][0-9]*$ && -n ${record[2]:-} ]] ||
+        die 'Invalid installation marker.'
+    uid=${record[1]}
+    [[ $(id -u "$name") == "$uid" && $(id -gn "$name") == "$name" &&
+       -d $state && ! -L $state && $(stat -c %u:%a "$state") == "$uid:700" ]] ||
+        die 'Unexpected service account or private state permissions.'
+    for asset in xray server.py panel.html; do
+        [[ -f $app/$asset && ! -L $app/$asset && $(stat -c %u "$app/$asset") == 0 ]] ||
+            die "Missing or unexpected asset: $asset"
+    done
+    existing=1
+fi
+case $action in
+    status)
+        (( existing )) || die 'Exit is not installed.'
+        health || die 'Exit is inactive or unhealthy. Inspect journalctl -u zen-upgrade.'
+        echo
+        exit ;;
+    profile)
+        (( existing )) || die 'Exit is not installed.'
+        as_user --profile
+        exit ;;
+    remove)
+        if [[ -f $unit ]]; then
+            systemctl disable --now "$name.service"
+            rm -f "$unit"
+            systemctl daemon-reload
+        fi
+        echo 'Service removed or already absent. Existing software, service user and private data are retained.'
+        exit ;;
+esac
+source /etc/os-release
+[[ $ID == ubuntu && $VERSION_ID =~ ^(22|24|26)\.04$ && $(uname -m) == x86_64 ]] ||
+    die 'Use Ubuntu Server 22.04, 24.04 or 26.04 on x86_64.'
+if (( existing )); then
+    [[ -z $relay || $relay == "${record[2]}" ]] || die 'Another relay is configured. Existing state was not changed.'
+    if [[ -n $file ]]; then echo 'Existing password retained. Password file ignored.' >&2; fi
+    if [[ -e $runtime || -L $runtime ]]; then
+        [[ -d $runtime && ! -L $runtime && $(stat -c %u:%a "$runtime") == "$uid:700" ]] ||
+            die 'Unexpected runtime directory.'
+    fi
+else
+    if getent passwd "$name" >/dev/null || getent group "$name" >/dev/null || [[ -e $runtime || -L $runtime ]]; then
+        die 'Service account or runtime directory already exists. Inspect first.'
+    fi
+    if [[ -z $relay ]]; then read -r -p 'Iran relay public IPv4: ' relay || die 'Relay IPv4 required.'; fi
+    [[ $relay =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die 'Enter only an IPv4 address.'
+fi
+missing=()
+for pkg in curl ca-certificates openssl python3 util-linux passwd; do
+    if [[ $(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null || true) != 'install ok installed' ]]; then
+        missing+=("$pkg")
+    fi
+done
+if (( ${#missing[@]} )); then
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-remove "${missing[@]}"
+fi
+if ! systemctl is-active --quiet "$name.service"; then
+    python3 -I - "$relay" <<'PY_CHECK'
+import ipaddress, socket, sys
+if sys.argv[1]:
+    try:
+        ip = ipaddress.IPv4Address(sys.argv[1])
+    except ValueError:
+        sys.exit('Enter a valid relay IPv4.')
+    test = any(ip in ipaddress.ip_network(net) for net in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16'))
+    if not test and (not ip.is_global or ip.is_multicast or ip.is_reserved):
+        sys.exit('Use a routable relay IPv4.')
+    if test:
+        print('Private relay IPv4. Use only for a controlled LAN test.', file=sys.stderr)
+for addr in [('127.0.0.1', 51823), ('0.0.0.0', 8443)]:
+    try:
+        with socket.socket() as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(addr)
+    except OSError as exc:
+        sys.exit(f'Cannot bind TCP {addr[1]} ({exc}). Check the current listener.')
+PY_CHECK
+fi
+
+if (( !existing )); then
+    unset password repeat
+    generated=0; password=; repeat=
+    if [[ -n $file ]]; then
+        [[ -f $file && ! -L $file ]] || die 'Use a private regular password file.'
+        {
+            IFS= read -r password || [[ -n $password ]] || die 'Empty password file.'
+            if IFS= read -r repeat || [[ -n $repeat ]]; then die 'Use a one-line password file.'; fi
+        } < "$file"
+    else
+        IFS= read -r -s -p 'New admin password (16-128 characters, Enter to generate): ' password || die 'Input required.'
+        echo >&2
+        if [[ -z $password ]]; then
+            password=$(openssl rand -hex 18)
+            generated=1
+        else
+            IFS= read -r -s -p 'Repeat password: ' repeat || die 'Confirmation required.'
+            echo >&2
+            [[ $password == "$repeat" ]] || die 'Passwords differ.'
+        fi
+    fi
+    unset repeat
+    printf '%s' "$password" | python3 -I -c 'import sys; p=sys.stdin.buffer.read().decode("utf-8","replace"); sys.exit(0 if 16<=len(p)<=128 and p.isprintable() else 1)' ||
+        die 'Use 16-128 printable characters.'
+    if [[ ! -d /opt ]]; then mkdir -m 755 /opt; fi
+    work=$(mktemp -d /opt/.zen-upgrade.XXXXXXXX)
+    new=$work/app
+    account=0; deployed=0; made_state=0; made_runtime=0; ready=0
+    cleanup() {
+        local rc=$?
+        set +e
+        if (( !ready )); then
+            if (( made_runtime )); then rm -rf -- "$runtime"; fi
+            if (( made_state )); then rm -rf -- "$state"; fi
+            if (( deployed )); then rm -rf -- "$app"; fi
+            if (( account )); then userdel "$name"; fi
+        fi
+        rm -rf -- "$work"
+        exit "$rc"
+    }
+    trap cleanup EXIT
+    trap 'exit 130' INT TERM HUP
+    mkdir -m 755 "$new"
+    echo 'Downloading the pinned Xray release...'
+    curl -q --proto '=https' --proto-redir '=https' -fL --retry 3 --connect-timeout 15 --max-time 240 "$url" -o "$work/xray.zip"
+    printf '%s  %s\n' "$digest" "$work/xray.zip" | sha256sum --check -
+    cat > "$new/server.py" <<'ZEN_SERVER_PY'
+@@SERVER@@
+ZEN_SERVER_PY
+    cat > "$new/panel.html" <<'ZEN_PANEL_HTML'
+@@PANEL@@
+ZEN_PANEL_HTML
+    python3 -I - "$work" <<'PY_UNZIP'
+from pathlib import Path
+from zipfile import ZipFile
+from shutil import copyfileobj
+import sys
+work = Path(sys.argv[1])
+app = work / 'app'
+compile((app/'server.py').read_bytes(), 'server.py', 'exec')
+with ZipFile(work/'xray.zip') as archive:
+    entry = archive.getinfo('xray')
+    if not 0 < entry.file_size <= 256 * 1024**2:
+        sys.exit('Invalid Xray executable size.')
+    with archive.open(entry) as src, (app/'xray').open('xb') as dst:
+        copyfileobj(src, dst)
+PY_UNZIP
+    chmod 644 "$new/server.py" "$new/panel.html"
+    chmod 755 "$new/xray"
+    useradd --system --user-group --home-dir "$state" --no-create-home --shell /usr/sbin/nologin "$name"
+    account=1
+    printf '%s\n%s\n%s\n' "$stamp" "$(id -u "$name")" "$relay" > "$new/.managed"
+    mv -Tn "$new" "$app"
+    [[ ! -e $new ]] || die 'Application path already exists.'
+    deployed=1
+    mkdir -m 700 "$state"; made_state=1
+    mkdir -m 700 "$runtime"; made_runtime=1
+    chown "$name:$name" "$state" "$runtime"
+    printf '%s\n' "$password" | as_user --init "$relay"
+    ready=1
+    if (( generated )); then printf 'Save this generated admin password now: %s\n' "$password" >&2; fi
+    unset password
+fi
+if [[ ! -f $unit ]]; then
+    tempunit=$(mktemp /etc/systemd/system/.zen-upgrade.XXXXXXXX)
+    service_unit > "$tempunit"
+    chmod 644 "$tempunit"
+    ln -T "$tempunit" "$unit" || { rm -f "$tempunit"; die 'Unexpected service file.'; }
+    rm -f "$tempunit"
+    systemctl daemon-reload
+fi
+systemctl enable --now "$name.service"
+for i in {1..25}; do
+    if health >/dev/null 2>&1; then
+        echo 'Exit healthy. Use SSH local forwarding to 127.0.0.1:51823 for the private panel.'
+        echo 'Allow inbound TCP 8443 from the relay only. No firewall rules were changed.'
+        exit 0
+    fi
+    sleep 1
+done
+die 'Health check failed. Private state retained. Inspect journalctl -u zen-upgrade and rerun after fixing the issue.'

@@ -1,0 +1,57 @@
+name: Zen HTTPUpgrade TLS integration
+on:
+  push:
+    branches: [zen-httpupgrade]
+    paths: ['upgrade/**', '.github/workflows/upgrade.yml']
+permissions:
+  contents: read
+jobs:
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: upgrade
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Reproduce installers
+        run: |
+          grep PRETTY_NAME /etc/os-release
+          cp exit.sh original
+          python3 build.py
+          cmp exit.sh original
+          bash -n exit.sh
+          bash -n iran.sh
+          python3 -m py_compile server.py verify.py
+          bash iran.sh --check 10.210.21.15
+          if bash iran.sh --check 127.0.0.1; then exit 1; fi
+      - name: Deploy both roles on the disposable VM
+        run: |
+          sudo ip address add 10.210.21.15/32 dev lo
+          sudo ip address add 192.0.2.45/32 dev lo
+          umask 077
+          openssl rand -hex 24 > "$RUNNER_TEMP/admin"
+          sudo bash exit.sh 10.210.21.15 --password-file "$RUNNER_TEMP/admin"
+          sudo bash exit.sh --status
+          sudo bash iran.sh 10.210.21.15
+          sudo bash iran.sh --status
+      - name: Check client, TLS, authorization, traffic and quota
+        run: |
+          sudo python3 -u verify.py "$RUNNER_TEMP/admin"
+          sudo bash exit.sh --profile | python3 -c 'import json,sys; assert json.load(sys.stdin)["inbounds"][0]["listen"]=="127.0.0.1"'
+      - name: Check idempotence and removal
+        run: |
+          sudo bash exit.sh 10.210.21.15
+          sudo bash iran.sh 10.210.21.15
+          sudo bash iran.sh --remove
+          sudo bash exit.sh --remove
+          sudo bash exit.sh 10.210.21.15
+          sudo bash exit.sh --status
+          sudo bash exit.sh --remove
+          echo PASS

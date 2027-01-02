@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="same-origin">
+<meta name="theme-color" content="#0b1017">
+<title>مدیریت کاربران | Zen Upgrade</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1017;--panel:#131c26;--soft:#1d2b38;--line:#283746;--muted:#a1b3c5;--ink:#f3f7fa;--mint:#63edc7;--gold:#ffce86;--red:#ffa4ad}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.8 Tahoma,"Noto Sans Arabic",Arial,sans-serif}
+h1,h2,p{margin:0}
+h1{font-size:clamp(21px,3vw,27px);line-height:1.55}
+h2{font-size:18px}
+small,.hint{color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:inherit;min-width:0;border-radius:10px;border:1px solid var(--line);min-height:44px}
+input,select,textarea{background:#0d151e;width:100%;padding:8px 12px;border-color:#37495b}
+button{background:var(--soft);cursor:pointer;padding:7px 14px;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+button:hover{background:#273747;border-color:#4c657d}
+button:disabled,fieldset:disabled button{cursor:wait;opacity:.5}
+button.primary{color:#05261d;background:var(--mint);border-color:transparent;font-weight:bold}
+button.primary:hover{background:#98ffde}
+button.danger{color:var(--red)}
+:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+::placeholder{color:#93a6b8;opacity:1}
+svg{display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.icon{padding:0;width:44px;flex:none}
+.plain{background:transparent;color:var(--muted);border-color:transparent}
+.flex,.between,.brand{display:flex;gap:10px;align-items:center}
+.between{justify-content:space-between}
+.brand{font:bold 20px/1.3 Arial,sans-serif;letter-spacing:-.7px;direction:ltr}
+.brand svg{height:36px;width:36px;stroke:var(--mint);stroke-width:2.4}
+.brand span{color:var(--mint)}
+.frame{width:min(1140px,93%);margin:auto}
+header{border-bottom:1px solid var(--line);background:#101720}
+header .frame{min-height:74px}
+section{padding:28px 0 42px}
+#endpoint{font:13px/1.7 ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere}
+.box,dialog{background:var(--panel);border-radius:16px;border:1px solid var(--line);overflow:hidden}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);margin:22px 0;gap:12px}
+.metric{padding:16px 21px}
+.metric:first-child{background:linear-gradient(110deg,#133a38,#132729);border-color:#24564e}
+.metric:first-child strong,.metric:first-child .between{color:var(--mint)}
+.metric .between{color:#c0d0e0;font-size:13px}
+.metric strong{display:block;font:600 27px/1.6 Tahoma,Arial,sans-serif;margin-top:8px;direction:ltr;text-align:right}
+.filters{display:grid;grid-template-columns:1fr minmax(160px,24%);gap:10px;padding:16px}
+.search{display:flex;align-items:center;position:relative}
+.search svg{position:absolute;right:13px;color:var(--muted)}
+.search input{padding-right:43px}
+.row{display:grid;grid-template-columns:minmax(0,1.3fr) 98px minmax(0,1.6fr) minmax(0,1fr) 156px;align-items:center;gap:20px;border-top:1px solid var(--line);padding:17px 21px}
+.thead{color:var(--muted);font-size:12px;background:#101720;padding-block:10px}
+.row:not(.thead):hover{background:#15212c}
+.name{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.badge{font-size:12px;border-radius:16px;padding:4px 10px;background:var(--soft);color:#bfcedc}
+.active{color:var(--mint);background:#143c38}
+.active::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin-left:7px;background:currentColor;vertical-align:middle}
+.off{color:var(--red);background:#3a2531}
+.usage{font-size:12px;min-width:0}
+progress{display:block;width:100%;height:6px;margin:9px 0 5px;appearance:none;background:var(--line);border:0;border-radius:20px;overflow:hidden;color:var(--mint)}
+progress::-webkit-progress-bar{background:var(--line)}
+progress::-webkit-progress-value{background:currentColor;border-radius:20px}
+progress::-moz-progress-bar{background:currentColor}
+progress.high{color:var(--gold)}
+progress.full{color:var(--red)}
+.rate{font-size:12px;white-space:nowrap}
+.rate b{font-size:14px;color:var(--mint);padding-left:6px}
+.rate div+div b{color:#a7c7ff}
+.actions{justify-content:flex-end;gap:7px}
+.actions button{font-size:13px;padding:7px 10px}
+#empty{text-align:center;border-top:1px solid var(--line);color:var(--muted);padding:36px 15px}
+#first{margin-top:16px}
+.foot{flex-wrap:wrap;margin-top:12px}
+#secure{min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:16px;background:radial-gradient(ellipse at 50% 20%,#123535,transparent 55%)}
+#signin{width:min(400px,100%);padding:30px;box-shadow:0 20px 100px #0005}
+#signin .brand{justify-content:center;margin-bottom:26px}
+#signin h1{text-align:center;font-size:20px;margin-bottom:20px}
+#signin p.hint{text-align:center;margin-top:16px}
+label{display:block;color:#cedbe8;font-size:13px;min-width:0}
+label input{display:block;margin-top:4px;font-size:16px;color:var(--ink)}
+fieldset{padding:0;margin:0;border:0;min-width:0}
+dialog{color:var(--ink);width:min(480px,94%);max-height:92vh;max-height:92svh;overflow:auto;padding:0;box-shadow:0 24px 96px #000a}
+dialog::backdrop{background:#040911c9;backdrop-filter:blur(4px)}
+.head{border-bottom:1px solid var(--line);padding:10px 20px;position:sticky;top:0;background:var(--panel)}
+.head h2{overflow-wrap:anywhere}
+.body{padding:19px 22px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:14px 12px;margin:13px 0}
+.wide{margin-top:16px;width:100%}
+#extra{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+#extra button{flex:auto}
+.switch{display:flex;align-items:center;gap:9px;min-height:44px;cursor:pointer}
+.switch input{width:20px;height:20px;min-height:0;margin:0;accent-color:var(--mint)}
+.alert{color:var(--gold);background:#392e20;border:1px solid #6d5330;border-radius:11px;padding:9px 13px;font-size:13px;overflow-wrap:anywhere;margin-top:12px}
+#profile p+p{margin-top:10px}
+textarea{margin-top:12px;font:12px/1.5 monospace;min-height:120px}
+#toast{position:fixed;z-index:5;bottom:22px;right:50%;transform:translateX(50%);width:max-content;max-width:92%;border:1px solid #26675b;border-radius:12px;padding:11px 20px;background:#133632;box-shadow:0 10px 40px #0006;color:var(--mint)}
+@media(max-width:850px){
+.row{grid-template-columns:minmax(0,1fr) auto;gap:12px 16px;padding:16px 18px}
+.thead{display:none}
+.actions{grid-column:1/-1}
+.actions button{flex:1}
+.rate{padding-right:4px}
+.badge{float:left}
+}
+@media(max-width:600px){
+header .frame{min-height:64px}
+.brand{font-size:17px;gap:6px}
+.brand svg{width:30px;height:30px}
+#out{padding-inline:10px}
+section{padding:20px 0 30px}
+#add{padding-inline:12px;white-space:nowrap}
+.stats{gap:7px;margin:16px 0}
+.metric{padding:12px 9px;border-radius:12px}
+.metric .between{font-size:11px}
+.metric strong{font-size:clamp(15px,4.7vw,21px)}
+.metric svg{display:none}
+.filters{padding:11px;grid-template-columns:1fr 115px;gap:7px}
+.filters input,.filters select{font-size:13px}
+.filters select{padding-inline:6px}
+#endpoint{font-size:11px}
+.row{padding:15px 13px}
+.body{padding:16px}
+.head{padding:8px 14px}
+.usage .between{flex-wrap:wrap;gap:3px}
+#signin{padding:24px}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute;width:0;height:0" aria-hidden="true">
+<symbol id="logo" viewBox="0 0 32 32"><path d="M4 10V7Q4 4 7 4H26L6 27H25Q28 27 28 24V21M3 16H13M19 16H29"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M5 12H19M12 5V19"/></symbol>
+<symbol id="reload" viewBox="0 0 24 24"><path d="M20 5V10H15M4 19V14H9M20 10A8.3 8.3 0 0 0 5 7M4 14A8.3 8.3 0 0 0 19 17"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M6 6L18 18M6 18L18 6"/></symbol>
+</svg>
+<main id="secure">
+<form id="signin" class="box">
+<div class="brand"><svg aria-hidden="true"><use href="#logo"/></svg><b>Zen <span>Upgrade</span></b></div>
+<h1>ورود به پنل مدیریت</h1>
+<input type="hidden" name="username" value="admin" autocomplete="username">
+<label>رمز مدیریت<input id="pw" autocomplete="current-password" type="password" dir="ltr" required></label>
+<p id="loginErr" class="alert" role="alert" hidden></p>
+<button class="primary wide">ورود به پنل</button>
+<p class="hint">دسترسی محلی از طریق تونل SSH</p>
+</form>
+</main>
+<main id="dashboard" hidden>
+<header><div class="frame between">
+<div class="brand"><svg aria-hidden="true"><use href="#logo"/></svg><b>Zen <span>Upgrade</span></b></div>
+<div class="flex">
+<button class="icon plain" id="refresh" aria-label="تازه‌سازی" title="تازه‌سازی"><svg aria-hidden="true"><use href="#reload"/></svg></button>
+<button id="out">خروج</button>
+</div></div></header>
+<section class="frame">
+<div class="between">
+<div><h1>مدیریت کاربران</h1><bdi id="endpoint" dir="ltr"></bdi></div>
+<button class="primary" id="add"><svg aria-hidden="true"><use href="#plus"/></svg>کاربر جدید</button>
+</div>
+<p class="alert" id="panelErr" role="alert" hidden></p>
+<div class="stats">
+<div class="metric box"><div class="between">کاربران متصل<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12H7L10 4L14 20L17 12H22"/></svg></div><strong id="active"></strong></div>
+<div class="metric box"><div class="between">کل کاربران<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4"/><path d="M3 21V19A6 6 0 0 1 9 14H11A6 6 0 0 1 17 19V21M17 5Q22 8 17 11M19 15Q22 16 22 21"/></svg></div><strong id="total"></strong></div>
+<div class="metric box"><div class="between">مجموع مصرف<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V14M12 20V4M18 20V10"/></svg></div><strong id="traffic"></strong></div>
+</div>
+<div class="box">
+<div class="filters">
+<div class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="M16 16L21 21"/></svg>
+<input type="search" id="query" placeholder="جست‌وجوی نام" aria-label="جست‌وجوی نام" autocomplete="off"></div>
+<select id="filter" aria-label="فیلتر وضعیت"><option value="">همه کاربران</option><option value="active">متصل</option><option value="idle">آفلاین</option><option value="expired">منقضی</option><option value="full">اتمام حجم</option><option value="disabled">غیرفعال</option></select>
+</div>
+<div class="row thead" aria-hidden="true"><span>نام و انقضا</span><span>وضعیت</span><span>حجم مصرفی</span><span>سقف سرعت</span><span>مدیریت</span></div>
+<div id="list"></div>
+<div id="empty" hidden><p id="emptyText"></p><button id="first">ساخت اولین کاربر</button></div>
+</div>
+<div class="between foot hint"><span id="last"></span><span>VLESS · HTTPUpgrade · TLS</span></div>
+</section>
+</main>
+<dialog id="editor" aria-labelledby="editTitle">
+<form id="editForm">
+<div class="between head"><h2 id="editTitle"></h2><button class="plain icon" type="button" aria-label="بستن" data-close><svg aria-hidden="true"><use href="#close"/></svg></button></div>
+<fieldset id="fields" class="body">
+<label>نام کاربر<input id="username" maxlength="48" autocomplete="off" dir="auto" required></label>
+<div class="fields">
+<label>حجم کل (GB)<input id="quota" type="number" dir="ltr" min="0" max="100000" step="any" inputmode="decimal" required></label>
+<label>تاریخ انقضا<input id="expires" type="date" dir="ltr"></label>
+<label>دانلود (Mbps)<input id="down" type="number" dir="ltr" min="0" max="10000" step="0.1" inputmode="decimal" required></label>
+<label>آپلود (Mbps)<input id="up" type="number" dir="ltr" min="0" max="10000" step="0.1" inputmode="decimal" required></label>
+</div>
+<p class="hint">صفر یعنی بدون محدودیت حجم یا سرعت. تاریخ میلادی تا پایان روز به وقت UTC معتبر است. برای دسترسی بدون انقضا تاریخ را خالی بگذارید.</p>
+<label class="switch" id="switch"><input id="enabled" type="checkbox">دسترسی کاربر فعال باشد</label>
+<p id="editErr" class="alert" role="alert" hidden></p>
+<button class="primary wide" id="save">ذخیره</button>
+<div class="flex" id="extra"><button type="button" id="reset">صفر کردن مصرف</button><button type="button" id="remove" class="danger">حذف کاربر</button></div>
+</fieldset>
+</form>
+</dialog>
+<dialog id="profile" aria-labelledby="profileTitle">
+<div class="between head"><h2 id="profileTitle"></h2><button class="plain icon" type="button" aria-label="بستن" data-close><svg aria-hidden="true"><use href="#close"/></svg></button></div>
+<div class="body">
+<p>کل فایل JSON را به‌عنوان کانفیگ سفارشی وارد کنید. هر دو قالب به هستهٔ Xray با پشتیبانی از <bdi dir="ltr">pinnedPeerCertSha256</bdi> نیاز دارند.</p>
+<label class="wide">قالب فایل<select id="format">
+<option value="">Xray جدید</option>
+<option value="legacy">ساختار قدیمی (vnext)</option>
+</select></label>
+<p class="hint">این فایل کلید دسترسی دارد. فقط برای صاحب همین حساب بفرستید.</p>
+<p id="fileErr" class="alert" role="alert" hidden></p>
+<button id="download" class="primary wide">دانلود فایل JSON</button>
+<button id="copy" class="wide">کپی کانفیگ کامل</button>
+<textarea id="raw" dir="ltr" aria-label="متن کانفیگ برای کپی دستی" readonly hidden></textarea>
+</div></dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const fmt=new Intl.NumberFormat('fa-IR',{maximumFractionDigits:2});
+const n=x=>fmt.format(x);
+const sizes=['B','KB','MB','GB','TB','PB'];
+function size(bytes){
+  let i=0;
+  while(bytes>=1000&&i<sizes.length-1){bytes/=1000;i++}
+  return n(bytes)+' '+sizes[i];
+}
+function msg(id,text=''){
+  $(id).textContent=text;
+  $(id).hidden=!text;
+}
+let flashTimer;
+function notify(text){
+  msg('toast',text);
+  clearTimeout(flashTimer);
+  flashTimer=setTimeout(()=>msg('toast'),3200);
+}
+let users=[],editing=null,epoch=0,request=0,refreshing=false;
+function lock(message){
+  ++epoch;
+  ++request;
+  users=[];
+  editing=null;
+  $('profile').close();
+  $('editor').close();
+  $('editForm').reset();
+  $('list').replaceChildren();
+  $('endpoint').textContent=$('query').value=$('filter').value=$('pw').value='';
+  for(const key of ['traffic','total','active','last']) $(key).textContent='';
+  $('dashboard').hidden=true;
+  $('secure').hidden=false;
+  msg('toast');
+  msg('loginErr',message);
+  $('pw').focus();
+}
+async function api(path,body){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),20000);
+  try{
+    const options={cache:'no-store',mode:'same-origin',referrerPolicy:'same-origin',
+                   signal:controller.signal,headers:{'X-Zen':'1'}};
+    if(body!==undefined){
+      options.method='POST';
+      options.headers['Content-Type']='application/json';
+      options.body=JSON.stringify(body);
+    }
+    const r=await fetch('/api/'+path,options);
+    if(r.status===401){
+      if(path==='login')throw new Error('رمز مدیریت درست نیست.');
+      lock($('dashboard').hidden?'':'برای ادامه دوباره وارد شوید.');
+      throw new Error('ورود دوباره لازم است.');
+    }
+    const data=await r.json();
+    if(!r.ok||data.ok===false)throw new Error(data.error||'درخواست انجام نشد.');
+    return data;
+  }catch(error){
+    if(['AbortError','TypeError','SyntaxError'].includes(error.name))
+      throw new Error('پاسخ سرور دریافت نشد. اتصال SSH را بررسی کنید.');
+    throw error;
+  }finally{clearTimeout(timer)}
+}
+function el(tag,cls='',txt=''){
+  const node=document.createElement(tag);
+  node.className=cls;
+  node.textContent=txt;
+  return node;
+}
+function status(u,today){
+  if(!u.enabled)return 'disabled';
+  if(u.expires&&u.expires<today)return 'expired';
+  if(u.quota>0&&u.used>=Math.round(u.quota*1e9))return 'full';
+  return u.online>0?'active':'idle';
+}
+const states={active:'متصل',idle:'آفلاین',expired:'منقضی',full:'اتمام حجم',disabled:'غیرفعال'};
+const normalize=s=>s.toLowerCase().trim().replaceAll('ي','ی').replaceAll('ك','ک');
+function render(){
+  const today=new Date().toISOString().slice(0,10);
+  const query=normalize($('query').value),filter=$('filter').value;
+  const rows=document.createDocumentFragment();
+  for(const user of users){
+    const state=status(user,today);
+    if((filter&&state!==filter)||!normalize(user.name).includes(query))continue;
+    const row=el('article','row');
+    const who=el('div'),name=el('bdi','name',user.name);
+    name.title=user.name;
+    who.append(name,el('small','',user.expires?'انقضا '+user.expires:'بدون انقضا'));
+    const badge=el('div');
+    badge.append(el('span','badge '+(state==='active'?'active':state==='idle'?'':'off'),states[state]));
+    const used=el('div','usage'),detail=el('div','between');
+    detail.append(el('bdi','',size(user.used)),el('small','',user.quota?'از '+n(user.quota)+' GB':'نامحدود'));
+    used.append(detail);
+    if(user.quota){
+      const frac=Math.min(1,user.used/(user.quota*1e9));
+      const meter=el('progress',frac===1?'full':frac>.8?'high':'');
+      meter.value=frac;meter.max=1;
+      meter.setAttribute('aria-label','درصد حجم مصرفی');
+      used.append(meter);
+    }
+    const rates=el('div','rate');
+    for(const [arrow,label,speed] of [['↓','دانلود',user.down],['↑','آپلود',user.up]]){
+      const line=el('div');
+      line.title=label;
+      line.setAttribute('aria-label',label);
+      line.append(el('b','',arrow),el('bdi','',speed?n(speed)+' Mbps':'نامحدود'));
+      rates.append(line);
+    }
+    const buttons=el('div','flex actions');
+    const profile=el('button','','کانفیگ'),edit=el('button','','ویرایش');
+    profile.onclick=()=>showProfile(user);
+    edit.onclick=()=>openEditor(user);
+    buttons.append(profile,edit);
+    row.append(who,badge,used,rates,buttons);
+    rows.append(row);
+  }
+  $('list').replaceChildren(rows);
+  $('empty').hidden=$('list').childElementCount>0;
+  $('first').hidden=users.length>0;
+  $('emptyText').textContent=users.length?'کاربری با این مشخصات پیدا نشد.':'هنوز کاربری اضافه نشده است.';
+}
+async function refresh(){
+  const seq=++request;
+  refreshing=true;
+  $('refresh').disabled=true;
+  try{
+    const data=await api('state');
+    if(seq!==request)return;
+    $('secure').hidden=true;
+    $('dashboard').hidden=false;
+    users=data.users;
+    $('endpoint').textContent=data.relay+':'+data.port;
+    $('total').textContent=n(users.length);
+    $('active').textContent=n(users.filter(u=>u.online>0).length);
+    $('traffic').textContent=size(users.reduce((s,u)=>s+u.used,0));
+    $('last').textContent='آخرین دریافت '+new Date().toLocaleTimeString('fa-IR');
+    msg('panelErr');
+    render();
+  }catch(e){
+    if(seq===request)msg($('dashboard').hidden?'loginErr':'panelErr',e.message);
+  }finally{
+    if(seq===request||$('dashboard').hidden){
+      refreshing=false;
+      $('refresh').disabled=false;
+    }
+  }
+}
+$('signin').onsubmit=async event=>{
+  event.preventDefault();
+  const btn=$('signin').querySelector('button');
+  btn.disabled=true;
+  msg('loginErr');
+  try{
+    await api('login',{password:$('pw').value});
+    $('pw').value='';
+    await refresh();
+  }catch(e){msg('loginErr',e.message)}
+  finally{btn.disabled=false}
+};
+$('out').onclick=async()=>{
+  ++request;
+  $('out').disabled=true;
+  try{await api('logout',{});lock('')}
+  catch(e){msg('panelErr',e.message)}
+  finally{$('out').disabled=false;$('refresh').disabled=refreshing=false}
+};
+$('query').oninput=render;
+$('filter').onchange=render;
+$('refresh').onclick=refresh;
+for(const btn of document.querySelectorAll('[data-close]'))
+  btn.onclick=()=>btn.closest('dialog').close();
+function openEditor(user){
+  editing=user||null;
+  $('editTitle').textContent=user?'ویرایش کاربر':'کاربر جدید';
+  $('username').value=user?.name||'';
+  for(const key of ['quota','down','up'])$(key).value=user?.[key]||0;
+  $('expires').value=user?.expires||'';
+  $('enabled').checked=user?.enabled??true;
+  $('save').textContent=user?'ذخیرهٔ تغییرات':'ساخت کاربر';
+  $('switch').hidden=$('extra').hidden=!user;
+  msg('editErr');
+  $('editor').showModal();
+  $('username').focus();
+}
+$('add').onclick=$('first').onclick=()=>openEditor();
+let writing=false;
+$('editor').oncancel=e=>{if(writing)e.preventDefault()};
+async function mutate(action,data){
+  if(writing)return;
+  writing=true;
+  $('fields').disabled=$('editor').querySelector('[data-close]').disabled=true;
+  msg('editErr');
+  const current=epoch;
+  try{
+    await api(action,data);
+    if(current!==epoch)return;
+    $('editor').close();
+    await refresh();
+    if(current===epoch)notify({add:'کاربر ساخته شد.',edit:'تغییرات ذخیره شد.',reset:'مصرف صفر شد.',delete:'کاربر حذف شد.'}[action]);
+  }catch(e){msg('editErr',e.message)}
+  finally{writing=false;$('fields').disabled=$('editor').querySelector('[data-close]').disabled=false}
+}
+$('editForm').onsubmit=event=>{
+  event.preventDefault();
+  const data={name:$('username').value.trim(),expires:$('expires').value};
+  if(!data.name)return msg('editErr','نام کاربر را بنویسید.');
+  for(const key of ['quota','down','up'])data[key]=$(key).valueAsNumber;
+  if(editing)Object.assign(data,{id:editing.id,enabled:$('enabled').checked});
+  mutate(editing?'edit':'add',data);
+};
+$('reset').onclick=()=>{
+  if(editing&&confirm('مصرف «'+editing.name+'» صفر شود؟ این کار برگشت‌پذیر نیست.'))mutate('reset',{id:editing.id});
+};
+$('remove').onclick=()=>{
+  if(editing&&confirm('کاربر «'+editing.name+'» و کانفیگ او برای همیشه حذف شوند؟'))mutate('delete',{id:editing.id});
+};
+let profileId=null;
+function clearProfile(){
+  profileId=null;
+  $('raw').value='';
+  $('raw').hidden=true;
+  $('profileTitle').textContent='';
+  msg('fileErr');
+}
+$('profile').onclose=clearProfile;
+function showProfile(user){
+  clearProfile();
+  profileId=user.id;
+  $('format').value='';
+  $('profileTitle').textContent='کانفیگ '+user.name;
+  $('copy').textContent='کپی کانفیگ کامل';
+  $('profile').showModal();
+}
+$('format').onchange=()=>{
+  $('raw').value='';
+  $('raw').hidden=true;
+  $('copy').textContent='کپی کانفیگ کامل';
+  msg('fileErr');
+};
+async function exportFile(copy){
+  const id=profileId,cur=epoch;
+  if(id===null)return;
+  $('download').disabled=$('copy').disabled=$('format').disabled=true;
+  msg('fileErr');
+  try{
+    const legacy=$('format').value==='legacy';
+    const profile=await api('profile?id='+encodeURIComponent(id)+(legacy?'&legacy=1':''));
+    if(id!==profileId||cur!==epoch||!$('profile').open)return;
+    const text=JSON.stringify(profile,null,2);
+    if(copy){
+      try{
+        await navigator.clipboard.writeText(text);
+        if(id===profileId)$('copy').textContent='کانفیگ کپی شد';
+      }catch{
+        if(id!==profileId||cur!==epoch||!$('profile').open)return;
+        $('raw').value=text;
+        $('raw').hidden=false;
+        $('raw').focus();
+        $('raw').select();
+        msg('fileErr','متن انتخاب‌شده را دستی کپی کنید.');
+      }
+    }else{
+      const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+      const link=el('a');
+      link.href=url;
+      link.download='zen-'+id+(legacy?'-vnext':'')+'.json';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),2000);
+    }
+  }catch(e){if(id===profileId)msg('fileErr',e.message)}
+  finally{$('download').disabled=$('copy').disabled=$('format').disabled=false}
+}
+$('download').onclick=()=>exportFile(false);
+$('copy').onclick=()=>exportFile(true);
+setInterval(()=>{
+  if(!document.hidden&&!$('dashboard').hidden&&!refreshing&&!$('out').disabled&&
+     !$('editor').open&&!$('profile').open&&!$('list').contains(document.activeElement))refresh();
+},15000);
+refresh();
+</script>
+</body>
+</html>
