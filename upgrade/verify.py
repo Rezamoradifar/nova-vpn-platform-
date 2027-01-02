@@ -124,13 +124,13 @@ class Panel:
 
 
 @contextlib.contextmanager
-def client(profile, folder):
+def client(profile, folder, xray=XRAY):
     for address in (SOCKS, ("127.0.0.1",2080)):
         with socket.socket() as test:
             check(test.connect_ex(address) != 0, "Client listen port already in use")
     path = Path(folder) / "profile.json"
     path.write_text(json.dumps(profile), encoding="utf-8")
-    proc = sp.Popen([XRAY, "run", "-c", str(path)], cwd=folder, stdin=sp.DEVNULL,
+    proc = sp.Popen([xray, "run", "-c", str(path)], cwd=folder, stdin=sp.DEVNULL,
                     stdout=sp.DEVNULL, stderr=sp.DEVNULL)
     try:
         for _ in range(100):
@@ -234,6 +234,14 @@ def verify(password, folder, root):
             channel.sendall(request.encode())
             check(channel.recv(200).startswith(b'HTTP/1.1 101'), "HTTP upgrade was not accepted")
     print("PASS TLS handshake and HTTP 101")
+    if len(sys.argv) == 3:
+        legacy = panel.api("profile?id=" + str(ident["id"]) + "&legacy=1")
+        check(legacy["outbounds"][0]["settings"]["vnext"][0]["address"] == str(relay),
+              "Invalid compatibility profile")
+        with client(legacy, folder, sys.argv[2]):
+            transfer(root + "/small", SMALL)
+            transfer(root + "/download", LARGE)
+        print("PASS older vnext profile, TLS and multiplex")
     bad = copy.deepcopy(profile)
     bad["outbounds"][0]["streamSettings"]["tlsSettings"]["pinnedPeerCertSha256"] = (
         ("1" if pin[0] == "0" else "0") + pin[1:])
@@ -241,6 +249,8 @@ def verify(password, folder, root):
         transfer(root + "/small")
     with client(profile, folder):
         transfer(root + "/small", SMALL)
+        transfer(root.replace(TARGET, "zen-probe.test") + "/small", SMALL)
+        print("PASS remote name resolution in the isolated fixture")
         transfer(ADMIN + "/")
         edit(up=1, down=1)
         down = transfer(root + "/download", LARGE)
@@ -279,7 +289,7 @@ def verify(password, folder, root):
 
 
 def main():
-    check(os.geteuid() == 0 and len(sys.argv) == 2, "Usage on fresh VM: sudo python3 verify.py ADMIN_PASSWORD_FILE")
+    check(os.geteuid() == 0 and len(sys.argv) in (2,3), "Usage on fresh VM: sudo python3 verify.py ADMIN_PASSWORD_FILE")
     os.umask(0o077)
     password = Path(sys.argv[1]).read_text().strip()
     check(len(password) >= 16, "Invalid disposable test password")

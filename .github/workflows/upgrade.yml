@@ -35,6 +35,7 @@ jobs:
         run: |
           sudo ip address add 10.210.21.15/32 dev lo
           sudo ip address add 192.88.99.45/32 dev lo
+          echo '192.88.99.45 zen-probe.test' | sudo tee -a /etc/hosts >/dev/null
           umask 077
           openssl rand -hex 24 > "$RUNNER_TEMP/admin"
           sudo bash exit.sh 10.210.21.15 --password-file "$RUNNER_TEMP/admin"
@@ -43,7 +44,11 @@ jobs:
           sudo bash iran.sh --status
       - name: Check client, TLS, authorization, traffic and quota
         run: |
-          sudo python3 -u verify.py "$RUNNER_TEMP/admin"
+          curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 --connect-timeout 15 --max-time 120 https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip -o legacy.zip
+          echo 'b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82  legacy.zip' | sha256sum --check -
+          unzip -p legacy.zip xray > "$RUNNER_TEMP/legacy"
+          chmod 700 "$RUNNER_TEMP/legacy"
+          sudo python3 -u verify.py "$RUNNER_TEMP/admin" "$RUNNER_TEMP/legacy"
           sudo bash exit.sh --profile | python3 -c 'import json,sys; assert json.load(sys.stdin)["inbounds"][0]["listen"]=="127.0.0.1"'
       - name: Check idempotence and removal
         run: |
