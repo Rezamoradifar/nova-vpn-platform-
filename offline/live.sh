@@ -2,6 +2,7 @@
 # From offline/ on a fresh disposable Ubuntu runner, with the installer present.
 set -euo pipefail
 umask 077
+trap 'echo "Test failed at line $LINENO" >&2' ERR
 if [[ $EUID != 0 || $# != 1 || ${1:-} != --disposable-vm ]]; then
     echo "Only in a disposable VM: sudo bash live.sh --disposable-vm" >&2
     exit 2
@@ -20,24 +21,29 @@ if ! command -v wg >/dev/null; then
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wireguard-tools
 fi
 tmp=$(mktemp -d)
+if [[ ! -d /etc/wireguard ]]; then mkdir -m 700 /etc/wireguard; fi
+exit_file=$(mktemp /etc/wireguard/zen-exit-XXXXXXXX.key)
+client_file=$(mktemp /etc/wireguard/zen-client-XXXXXXXX.key)
 relay=0
 cleanup() {
     ip link del zen-client 2>/dev/null || true
     if (( relay )); then bash "$tmp/lab.sh" --remove >/dev/null 2>&1 || true; fi
     ip link del zen-link 2>/dev/null || true
     ip netns del zen-test 2>/dev/null || true
+    rm -f -- "$exit_file" "$client_file"
     rm -rf -- "$tmp"
 }
 trap cleanup EXIT
 # Allow the benchmark subnet only in this test copy.
 sed 's/b != 18 \&\& b != 19/b != 254 \&\& b != 255/' ZenRelay.sh > "$tmp/lab.sh"
 grep -Fq 'b != 254 && b != 255' "$tmp/lab.sh"
-wg genkey > "$tmp/exit.key"
-wg genkey > "$tmp/client.key"
-exit_pub=$(wg pubkey < "$tmp/exit.key")
-client_pub=$(wg pubkey < "$tmp/client.key")
+wg genkey > "$exit_file"
+wg genkey > "$client_file"
+exit_pub=$(wg pubkey < "$exit_file")
+client_pub=$(wg pubkey < "$client_file")
 
 # Exit has no default route. The client can only send to the lab tunnel IP.
+echo "Creating isolated lab interfaces..."
 ip netns add zen-test
 ip link add zen-link type veth peer name zen-uplink netns zen-test
 ip addr add 198.18.11.1/30 dev zen-link
@@ -47,17 +53,18 @@ ip -n zen-test addr add 198.18.11.2/30 dev zen-uplink
 ip -n zen-test link set zen-uplink up
 ip route get 198.18.11.2 | grep -q 'dev zen-link '
 ip -n zen-test link add zen-exit type wireguard
-ip netns exec zen-test wg set zen-exit listen-port 51820 private-key "$tmp/exit.key" \
+ip netns exec zen-test wg set zen-exit listen-port 51820 private-key "$exit_file" \
     peer "$client_pub" allowed-ips 10.243.99.2/32
 ip -n zen-test addr add 10.243.99.1/32 dev zen-exit
 ip -n zen-test link set zen-exit up
 ip -n zen-test route add 10.243.99.2/32 dev zen-exit
 
+echo "Installing the offline relay..."
 relay=1
 bash "$tmp/lab.sh" 198.18.11.2
 bash "$tmp/lab.sh" --status
 ip link add zen-client type wireguard
-wg set zen-client private-key "$tmp/client.key" peer "$exit_pub" \
+wg set zen-client private-key "$client_file" peer "$exit_pub" \
     endpoint 127.0.0.1:51820 allowed-ips 10.243.99.1/32 persistent-keepalive 2
 ip addr add 10.243.99.2/32 dev zen-client
 ip link set zen-client up
