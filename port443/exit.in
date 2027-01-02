@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Optional listener for the existing Zen HTTPUpgrade TLS exit. Run on the exit only.
+set +x
+set -Eeuo pipefail
+export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 022
+exec 3>&1 1>&2
+die(){ echo "$*" >&2; exit 1; }
+usage(){ die 'Usage: sudo bash zen443.sh EXIT_IPV4 | --undo-command EXIT_IPV4 | --remove'; }
+proxy_source(){
+cat <<'ZEN_PROXY_SOURCE'
+@@PROXY@@
+ZEN_PROXY_SOURCE
+}
+iran_source(){
+cat <<'ZEN_IRAN_SOURCE'
+@@IRAN@@
+ZEN_IRAN_SOURCE
+}
+emit(){
+    {
+        printf "sudo bash -s -- %s %s <<'ZEN443'\n" "$outside" "$1"
+        iran_source
+        echo 'ZEN443'
+    } >&3
+}
+ipv4(){
+    python3 -I - "$1" <<'VALIDATE'
+from ipaddress import IPv4Address
+import sys
+a = IPv4Address(sys.argv[1])
+if a.packed[0] in (0, 127) or a.is_link_local or a.is_multicast or a.is_reserved:
+    sys.exit('Use a unicast IPv4 address.')
+print(a)
+VALIDATE
+}
+case ${1:-} in
+    --undo-command) [[ $# = 2 ]] || usage; outside=$(ipv4 "$2"); emit undo; exit ;;
+    --remove) [[ $# = 1 ]] || usage; action=remove ;;
+    ''|-*) usage ;;
+    *) [[ $# = 1 ]] || usage; action=add; outside=$(ipv4 "$1") ;;
+esac
+[[ $EUID = 0 && -d /run/systemd/system ]] || die 'Run with sudo on the Ubuntu exit.'
+exec 9>/run/zen-upgrade.lock
+flock -n 9 || die BUSY
+svc=zen443.service
+unit=/etc/systemd/system/$svc
+dir=/opt/zen443
+app=$dir/forward.py
+managed=/opt/zen-upgrade/.managed
+cert=/var/lib/zen-upgrade/cert.pem
+unit_source(){
+cat <<UNIT
+# Managed by zen443 v1
+[Unit]
+Description=Zen additional relay-only listener
+After=network.target zen-upgrade.service
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 -I $app $1
+DynamicUser=yes
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+LimitNOFILE=8192
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+UNIT
+}
+fp(){
+    openssl x509 -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2 | tr -d :
+}
+matches(){
+    local got
+    got=$(set +o pipefail; timeout 5 openssl s_client -connect "127.0.0.1:$1" -noservername -alpn http/1.1 </dev/null 2>/dev/null | fp) || return 1
+    [[ $got = "$pin" ]]
+}
+ready(){
+    systemctl is-active --quiet "$svc" && matches 443
+}
+fragment=$(systemctl show -p FragmentPath --value "$svc" 2>/dev/null || :)
+drops=$(systemctl show -p DropInPaths --value "$svc" 2>/dev/null || :)
+[[ -z $drops && ( -z $fragment || $fragment = "$unit" ) && ! -L $dir && ! -L $unit && ! -e $unit.d && ! -L $unit.d ]] || die CONFLICT
+existing=
+if [[ -e $unit || -e $dir ]]; then
+    [[ -d $dir && -f $app && ! -L $app && -f $unit && $(stat -c %u:%a "$dir") = 0:755 &&
+       $(stat -c %u:%a "$unit") = 0:644 && $(stat -c %u:%a "$app") = 0:644 ]] || die CONFLICT
+    existing=$(sed -nE 's/^ExecStart=.* ([0-9.]+)$/\1/p' "$unit")
+    [[ -n $existing ]] && cmp -s "$unit" <(unit_source "$existing") && cmp -s "$app" <(proxy_source) || die CONFLICT
+else
+    [[ -z $fragment ]] && ! systemctl is-active --quiet "$svc" || die CONFLICT
+fi
+if [[ $action = remove ]]; then
+    if [[ $existing ]]; then
+        systemctl disable --now "$svc"
+        rm -- "$unit" "$app"
+        rmdir "$dir" || echo 'Directory not empty. Extra files retained.'
+        systemctl daemon-reload
+    fi
+    echo EXIT_443_REMOVED
+    exit 0
+fi
+[[ -f $managed && ! -L $managed && $(head -n1 "$managed") = '# Managed by zen-upgrade v1' &&
+   -f $cert && ! -L $cert ]] && systemctl is-active --quiet zen-upgrade || die CHECK_ZEN_EXIT
+relay=$(ipv4 "$(sed -n 3p "$managed")")
+[[ -z $existing || $existing = "$relay" ]] || die RELAY_MISMATCH
+ip -4 -o addr show | awk -v a="$outside" '{split($4,f,"/"); if(f[1]==a) found=1} END{exit !found}' || die WRONG_EXIT_IP
+pin=$(fp < "$cert")
+[[ $pin =~ ^[A-F0-9]{64}$ ]] && matches 8443 || die CHECK_TLS_8443
+if [[ ! $existing ]]; then
+    ports=$(ss -H -ltn 'sport = :443') || die CHECK_PORT
+    [[ -z $ports ]] || die 'PORT_BUSY 443. No service stopped.'
+    work=$(mktemp -d /etc/systemd/system/.zen443.XXXXXXXX)
+    made=
+    rollback(){
+        rc=$?
+        set +e
+        if [[ "$unit" -ef "$work/unit" ]]; then
+            systemctl disable --now "$svc"
+            rm -f "$unit"
+            systemctl daemon-reload
+        fi
+        if [[ $made ]]; then
+            rm -f "$app"
+            rmdir "$dir"
+        fi
+        rm -rf -- "$work"
+        exit "$rc"
+    }
+    trap rollback EXIT
+    trap 'exit 130' INT HUP TERM
+    unit_source "$relay" >"$work/unit"
+    proxy_source >"$work/app"
+    mkdir -m 755 "$dir"
+    made=yes
+    install -m 644 "$work/app" "$app"
+    ln -T "$work/unit" "$unit"
+    systemctl daemon-reload
+    systemctl enable --now "$svc"
+    for attempt in {1..15}; do
+        if ready; then break; fi
+        sleep 0.3
+    done
+    ready || die CHECK_TLS_443
+    trap - EXIT INT HUP TERM
+    rm -rf -- "$work"
+else
+    ready || die 'CHECK_TLS_443. Inspect systemctl status zen443.service'
+fi
+echo "EXIT_443_READY  source=$relay/32  PIN=$pin"
+echo "Allow TCP 443 from that relay in the provider firewall. No firewall rules were edited."
+echo "On the Iran relay, paste from sudo through the last ZEN443 (inclusive)."
+emit "$pin"

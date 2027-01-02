@@ -1,0 +1,82 @@
+name: Zen alternate port 443 integration
+on:
+  push:
+    branches: [zen-httpupgrade]
+    paths: ['port443/**', '.github/workflows/zen-443.yml']
+permissions:
+  contents: read
+jobs:
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Deploy both original roles on the disposable VM
+        run: |
+          python3 port443/build.py
+          git diff --exit-code -- port443/zen443.sh
+          bash -n port443/zen443.sh
+          bash -n port443/iran.sh
+          sudo ip address add 10.210.21.15/32 dev lo
+          sudo ip address add 192.88.99.45/32 dev lo
+          echo '192.88.99.45 zen-probe.test' | sudo tee -a /etc/hosts >/dev/null
+          ip -4 route get 10.210.21.15 | grep -F 'src 10.210.21.15'
+          umask 077
+          openssl rand -hex 24 > "$RUNNER_TEMP/admin"
+          sudo bash upgrade/exit.sh 10.210.21.15 --password-file "$RUNNER_TEMP/admin"
+          sudo bash upgrade/exit.sh --status
+          sudo bash upgrade/iran.sh 10.210.21.15
+          sudo bash upgrade/iran.sh --status
+      - name: Refuse to replace a busy port 443
+        run: |
+          sudo python3 - <<'PY'
+          import socket
+          import subprocess
+          with socket.socket() as listener:
+              listener.bind(("0.0.0.0", 443))
+              listener.listen()
+              result = subprocess.run(["bash", "port443/zen443.sh", "10.210.21.15"],
+                                      stdout=subprocess.DEVNULL, timeout=30)
+              if result.returncode == 0:
+                  raise SystemExit("Installer accepted an occupied port")
+          PY
+          test -z "$(ss -H -ltn 'sport = :443')"
+      - name: Install alternate listener and reject an incorrect TLS fingerprint
+        run: |
+          umask 077
+          sudo bash port443/zen443.sh 10.210.21.15 > "$RUNNER_TEMP/zen-iran.sh"
+          test -s "$RUNNER_TEMP/zen-iran.sh"
+          bash -n "$RUNNER_TEMP/zen-iran.sh"
+          if sudo bash port443/iran.sh 10.210.21.15 "$(printf '%064d' 0)"; then
+            echo 'Unexpectedly accepted an incorrect fingerprint' >&2
+            exit 1
+          fi
+          # The original installer rejects any relay drop-in, even an empty directory.
+          sudo bash upgrade/iran.sh --status
+          systemctl show -p ExecStart --value zen-http-relay.service | grep -F '10.210.21.15:8443'
+      - name: Apply generated command twice and verify traffic through port 443
+        run: |
+          for attempt in 1 2; do
+            bash "$RUNNER_TEMP/zen-iran.sh"
+            systemctl show -p ExecStart --value zen-http-relay.service | grep -F '10.210.21.15:443'
+          done
+          sudo python3 -u upgrade/verify.py "$RUNNER_TEMP/admin"
+      - name: Undo the switch and remove both original roles
+        run: |
+          bash port443/zen443.sh --undo-command 10.210.21.15 > "$RUNNER_TEMP/zen-undo.sh"
+          bash "$RUNNER_TEMP/zen-undo.sh"
+          systemctl show -p ExecStart --value zen-http-relay.service | grep -F '10.210.21.15:8443'
+          sudo bash port443/zen443.sh --remove
+          test -z "$(ss -H -ltn 'sport = :443')"
+          sudo bash upgrade/iran.sh --status
+          sudo bash upgrade/iran.sh --remove
+          sudo bash upgrade/exit.sh --remove
